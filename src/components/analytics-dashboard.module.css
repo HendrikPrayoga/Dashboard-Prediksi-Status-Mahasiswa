@@ -1,41 +1,86 @@
 .shell {
+  --cursor-x: 50%;
+  --cursor-y: 18%;
   position: relative;
   min-height: 100vh;
   padding: 2.5rem 1.1rem 4rem;
   overflow: hidden;
 }
 
-.blobOne,
-.blobTwo {
+.shell::before {
+  content: "";
   position: absolute;
+  inset: -20%;
+  background: radial-gradient(
+    420px circle at var(--cursor-x) var(--cursor-y),
+    rgba(255, 107, 74, 0.22),
+    rgba(255, 107, 74, 0)
+  );
   z-index: 0;
-  border-radius: 999px;
-  filter: blur(42px);
   pointer-events: none;
 }
 
-.blobOne {
-  width: 340px;
-  height: 340px;
-  background: radial-gradient(
-    circle at 30% 30%,
-    rgba(255, 107, 74, 0.38),
-    rgba(255, 107, 74, 0)
-  );
-  top: -120px;
-  right: -80px;
+.backgroundStage {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
 }
 
+.blobOne,
 .blobTwo {
+  position: absolute;
+  border-radius: 999px;
+  filter: blur(44px);
+}
+
+.blobOne {
   width: 360px;
   height: 360px;
   background: radial-gradient(
-    circle at 70% 60%,
+    circle at 32% 35%,
+    rgba(255, 107, 74, 0.4),
+    rgba(255, 107, 74, 0)
+  );
+  top: -140px;
+  right: -100px;
+  animation: driftA 13s ease-in-out infinite;
+}
+
+.blobTwo {
+  width: 390px;
+  height: 390px;
+  background: radial-gradient(
+    circle at 65% 62%,
     rgba(15, 118, 110, 0.34),
     rgba(15, 118, 110, 0)
   );
-  bottom: -170px;
-  left: -120px;
+  bottom: -185px;
+  left: -130px;
+  animation: driftB 15s ease-in-out infinite;
+}
+
+.gridTexture {
+  position: absolute;
+  inset: 0;
+  background-image:
+    linear-gradient(rgba(18, 49, 95, 0.05) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(18, 49, 95, 0.05) 1px, transparent 1px);
+  background-size: 36px 36px;
+  mask-image: radial-gradient(circle at 50% 30%, black, transparent 74%);
+}
+
+.particleField {
+  position: absolute;
+  inset: 0;
+}
+
+.particle {
+  position: absolute;
+  bottom: -20px;
+  border-radius: 999px;
+  background: linear-gradient(140deg, #ffe9cf, #ff6b4a);
+  box-shadow: 0 0 18px rgba(255, 107, 74, 0.25);
 }
 
 .hero,
@@ -44,21 +89,28 @@
 .chartsGrid,
 .emptyState {
   position: relative;
-  z-index: 1;
+  z-index: 2;
   max-width: 1160px;
   margin: 0 auto;
 }
 
 .hero {
   background: linear-gradient(
-    120deg,
-    rgba(255, 243, 214, 0.95),
+    130deg,
+    rgba(255, 243, 214, 0.96),
     rgba(215, 247, 241, 0.95)
   );
   border: 1px solid rgba(15, 118, 110, 0.2);
   border-radius: 26px;
   padding: clamp(1.35rem, 3.8vw, 2.4rem);
-  box-shadow: 0 22px 65px rgba(13, 67, 58, 0.14);
+  box-shadow: 0 24px 68px rgba(13, 67, 58, 0.15);
+}
+
+.heroTopRow {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.9rem;
 }
 
 .kicker {
@@ -67,7 +119,29 @@
   font-size: 0.76rem;
   color: #0f766e;
   font-weight: 700;
-  margin-bottom: 0.8rem;
+  margin-bottom: 0.7rem;
+}
+
+.tourButton {
+  border: 1px solid rgba(18, 49, 95, 0.2);
+  background: #fefaf3;
+  color: #12315f;
+  border-radius: 999px;
+  padding: 0.43rem 0.95rem;
+  cursor: pointer;
+  font-weight: 700;
+  transition: all 0.22s ease;
+}
+
+.tourButton:hover {
+  transform: translateY(-2px);
+}
+
+.tourButtonActive {
+  background: linear-gradient(120deg, #12315f, #0f766e);
+  color: #f5fffb;
+  border-color: transparent;
+  box-shadow: 0 8px 22px rgba(15, 118, 110, 0.35);
 }
 
 .hero h1 {
@@ -84,14 +158,71 @@
   max-width: 73ch;
 }
 
+.heroSignals {
+  margin-top: 1rem;
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+}
+
+.signalRing {
+  width: 108px;
+  height: 108px;
+  border-radius: 999px;
+  display: grid;
+  place-items: center;
+  box-shadow: 0 10px 28px rgba(15, 118, 110, 0.2);
+  flex-shrink: 0;
+}
+
+.signalRingInner {
+  width: 78px;
+  height: 78px;
+  border-radius: 999px;
+  background: rgba(250, 254, 252, 0.95);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.12rem;
+  text-align: center;
+  border: 1px solid rgba(15, 118, 110, 0.15);
+}
+
+.signalRingInner strong {
+  display: block;
+  font-family: var(--font-heading), sans-serif;
+  color: #12315f;
+  font-size: 1.05rem;
+  line-height: 1;
+}
+
+.signalRingInner small {
+  display: block;
+  color: #3f5a7e;
+  font-size: 0.72rem;
+  font-weight: 600;
+  line-height: 1.1;
+}
+
+.signalMeta p {
+  color: #2d4669;
+  margin-bottom: 0.2rem;
+}
+
+.signalSubtext {
+  color: #4a678a;
+  font-size: 0.84rem;
+}
+
 .filterPanel {
   margin-top: 1.35rem;
   background: rgba(255, 255, 255, 0.88);
-  backdrop-filter: blur(6px);
+  backdrop-filter: blur(8px);
   border-radius: 20px;
   border: 1px solid rgba(18, 49, 95, 0.12);
   padding: 1rem;
-  box-shadow: 0 10px 30px rgba(18, 49, 95, 0.08);
+  box-shadow: 0 12px 30px rgba(18, 49, 95, 0.09);
 }
 
 .filterHeader {
@@ -99,7 +230,7 @@
   justify-content: space-between;
   align-items: center;
   gap: 0.8rem;
-  margin-bottom: 0.9rem;
+  margin-bottom: 0.8rem;
 }
 
 .filterHeader h2 {
@@ -124,6 +255,41 @@
 .resetButton:hover {
   opacity: 0.92;
   transform: translateY(-1px);
+}
+
+.presetRow {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 0.55rem;
+  margin-bottom: 0.5rem;
+}
+
+.presetButton {
+  border: 1px solid rgba(18, 49, 95, 0.16);
+  background: #fffaf3;
+  color: #12315f;
+  border-radius: 12px;
+  padding: 0.48rem 0.55rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: all 0.22s ease;
+}
+
+.presetButton:hover {
+  transform: translateY(-2px);
+}
+
+.presetButtonActive {
+  border-color: transparent;
+  color: #f8fffd;
+  background: linear-gradient(120deg, #0f766e, #1f3a8a);
+  box-shadow: 0 8px 18px rgba(31, 58, 138, 0.24);
+}
+
+.presetBlurb {
+  color: #4a6588;
+  font-size: 0.85rem;
+  margin-bottom: 0.7rem;
 }
 
 .chips {
@@ -173,7 +339,7 @@
 .metricsGrid {
   margin-top: 1.2rem;
   display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
+  grid-template-columns: repeat(6, minmax(0, 1fr));
   gap: 0.8rem;
 }
 
@@ -182,7 +348,7 @@
   padding: 1rem;
   background: linear-gradient(160deg, #ffffff, #f7fbfa);
   border: 1px solid rgba(18, 49, 95, 0.12);
-  box-shadow: 0 12px 24px rgba(18, 49, 95, 0.08);
+  box-shadow: 0 12px 24px rgba(18, 49, 95, 0.09);
 }
 
 .metricTitle {
@@ -213,11 +379,19 @@
 }
 
 .chartCard {
-  background: #fff;
+  background: rgba(255, 255, 255, 0.95);
   border-radius: 20px;
   border: 1px solid rgba(18, 49, 95, 0.11);
-  box-shadow: 0 14px 28px rgba(18, 49, 95, 0.08);
+  box-shadow: 0 16px 30px rgba(18, 49, 95, 0.09);
   padding: 0.95rem;
+  transition:
+    transform 0.24s ease,
+    box-shadow 0.24s ease;
+}
+
+.chartCard:hover {
+  transform: translateY(-5px);
+  box-shadow: 0 24px 40px rgba(18, 49, 95, 0.15);
 }
 
 .cardHeading h3 {
@@ -235,6 +409,32 @@
 .chartWrap {
   height: 300px;
   margin-top: 0.55rem;
+}
+
+.courseFocus {
+  margin-top: 0.6rem;
+  border-radius: 12px;
+  border: 1px solid rgba(31, 58, 138, 0.2);
+  background: linear-gradient(
+    120deg,
+    rgba(235, 245, 255, 0.9),
+    rgba(237, 255, 249, 0.9)
+  );
+  padding: 0.58rem 0.7rem;
+  display: flex;
+  gap: 0.7rem;
+  flex-wrap: wrap;
+  align-items: center;
+}
+
+.courseFocus p {
+  color: #153764;
+}
+
+.courseFocus span {
+  color: #365a80;
+  font-size: 0.86rem;
+  font-weight: 600;
 }
 
 .emptyState {
@@ -255,9 +455,40 @@
   color: #355176;
 }
 
-@media (max-width: 1100px) {
+@keyframes driftA {
+  0%,
+  100% {
+    transform: translate(0, 0);
+  }
+  50% {
+    transform: translate(-24px, 18px);
+  }
+}
+
+@keyframes driftB {
+  0%,
+  100% {
+    transform: translate(0, 0);
+  }
+  50% {
+    transform: translate(24px, -20px);
+  }
+}
+
+@media (max-width: 1180px) {
   .metricsGrid {
     grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 900px) {
+  .presetRow {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .heroSignals {
+    flex-direction: column;
+    align-items: flex-start;
   }
 }
 
@@ -279,7 +510,7 @@
   }
 }
 
-@media (max-width: 520px) {
+@media (max-width: 560px) {
   .metricsGrid {
     grid-template-columns: 1fr;
   }
@@ -289,7 +520,16 @@
     align-items: flex-start;
   }
 
+  .heroTopRow {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+
   .hero h1 {
     line-height: 1.15;
+  }
+
+  .presetRow {
+    grid-template-columns: 1fr;
   }
 }

@@ -1,8 +1,8 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
 import Papa from "papaparse";
-import { motion } from "framer-motion";
+import { AnimatePresence, motion } from "framer-motion";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Area,
   AreaChart,
@@ -43,6 +43,7 @@ type AgeBand = {
 type CourseStat = {
   course: string;
   total: number;
+  dropoutCount: number;
   dropoutRate: number;
 };
 
@@ -52,6 +53,23 @@ type SemesterPerformance = {
   sem2: number;
 };
 
+type PresetMode =
+  | "balanced"
+  | "risk-watch"
+  | "success-lens"
+  | "mature-cohort"
+  | "custom";
+
+type PresetKey = Exclude<PresetMode, "custom">;
+
+type PresetConfig = {
+  label: string;
+  blurb: string;
+  targets: string[];
+  minAge: number;
+  courseLimit: number;
+};
+
 const TARGET_COL = "Target";
 const AGE_COL = "Age at enrollment";
 const COURSE_COL = "Course";
@@ -59,6 +77,13 @@ const ADMISSION_COL = "Admission grade";
 const TUITION_COL = "Tuition fees up to date";
 const SEM1_GRADE_COL = "Curricular units 1st sem (grade)";
 const SEM2_GRADE_COL = "Curricular units 2nd sem (grade)";
+
+const PRESET_ORDER: PresetKey[] = [
+  "balanced",
+  "risk-watch",
+  "success-lens",
+  "mature-cohort",
+];
 
 const palette = [
   "#0f766e",
@@ -99,6 +124,9 @@ const average = (values: number[]): number => {
 
   return values.reduce((sum, value) => sum + value, 0) / values.length;
 };
+
+const clampNumber = (value: number, min: number, max: number): number =>
+  Math.min(max, Math.max(min, value));
 
 function AnimatedCounter({
   value,
@@ -151,8 +179,8 @@ function MetricCard({
   return (
     <motion.article
       className={styles.metricCard}
-      whileHover={{ y: -4, scale: 1.01 }}
-      transition={{ type: "spring", stiffness: 250, damping: 18 }}
+      whileHover={{ y: -6, scale: 1.015 }}
+      transition={{ type: "spring", stiffness: 260, damping: 18 }}
     >
       <p className={styles.metricTitle}>{title}</p>
       <p className={styles.metricValue}>
@@ -164,12 +192,61 @@ function MetricCard({
 }
 
 export default function AnalyticsDashboard() {
+  const shellRef = useRef<HTMLElement | null>(null);
+
   const [rows, setRows] = useState<StudentRow[]>([]);
   const [selectedTargets, setSelectedTargets] = useState<string[]>([]);
   const [minAge, setMinAge] = useState(16);
   const [courseLimit, setCourseLimit] = useState(8);
+  const [activePreset, setActivePreset] = useState<PresetMode>("balanced");
+  const [autoTour, setAutoTour] = useState(false);
+  const [activePieIndex, setActivePieIndex] = useState<number | undefined>(
+    undefined,
+  );
+  const [focusedCourse, setFocusedCourse] = useState<CourseStat | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+
+  const particles = useMemo(
+    () =>
+      Array.from({ length: 14 }, (_, index) => ({
+        id: index,
+        left: `${(index * 7.7 + (index % 4) * 6) % 100}%`,
+        size: 7 + (index % 5) * 3,
+        delay: (index % 7) * 0.55,
+        duration: 7 + (index % 6) * 1.35,
+      })),
+    [],
+  );
+
+  useEffect(() => {
+    const shell = shellRef.current;
+    if (!shell) {
+      return;
+    }
+
+    const handleMove = (event: MouseEvent) => {
+      const rect = shell.getBoundingClientRect();
+      const x = event.clientX - rect.left;
+      const y = event.clientY - rect.top;
+
+      shell.style.setProperty("--cursor-x", `${x}px`);
+      shell.style.setProperty("--cursor-y", `${y}px`);
+    };
+
+    const handleLeave = () => {
+      shell.style.setProperty("--cursor-x", "50%");
+      shell.style.setProperty("--cursor-y", "18%");
+    };
+
+    shell.addEventListener("mousemove", handleMove);
+    shell.addEventListener("mouseleave", handleLeave);
+
+    return () => {
+      shell.removeEventListener("mousemove", handleMove);
+      shell.removeEventListener("mouseleave", handleLeave);
+    };
+  }, []);
 
   useEffect(() => {
     let cancelled = false;
@@ -246,12 +323,6 @@ export default function AnalyticsDashboard() {
     return Array.from(values).sort();
   }, [rows]);
 
-  useEffect(() => {
-    if (availableTargets.length && selectedTargets.length === 0) {
-      setSelectedTargets(availableTargets);
-    }
-  }, [availableTargets, selectedTargets.length]);
-
   const ageRange = useMemo(() => {
     const ages = rows
       .map((row) => toNumber(row[AGE_COL]))
@@ -267,13 +338,93 @@ export default function AnalyticsDashboard() {
     };
   }, [rows]);
 
+  const presetConfigs = useMemo<Record<PresetKey, PresetConfig>>(() => {
+    const graduateTargets = availableTargets.includes("Graduate")
+      ? ["Graduate"]
+      : availableTargets;
+    const riskTargets = availableTargets.filter(
+      (target) => target === "Dropout" || target === "Enrolled",
+    );
+
+    return {
+      balanced: {
+        label: "Balanced",
+        blurb: "Mode netral dengan semua kelas target aktif.",
+        targets: availableTargets,
+        minAge: ageRange.min,
+        courseLimit: 8,
+      },
+      "risk-watch": {
+        label: "Risk Watch",
+        blurb: "Fokus area rentan Dropout dan Enrolled.",
+        targets: riskTargets.length ? riskTargets : availableTargets,
+        minAge: Math.max(ageRange.min, 20),
+        courseLimit: 12,
+      },
+      "success-lens": {
+        label: "Success Lens",
+        blurb: "Highlight perilaku profil mahasiswa Graduate.",
+        targets: graduateTargets,
+        minAge: ageRange.min,
+        courseLimit: 10,
+      },
+      "mature-cohort": {
+        label: "Mature Cohort",
+        blurb: "Perbesar sinyal dari cohort usia yang lebih senior.",
+        targets: availableTargets,
+        minAge: Math.max(ageRange.min, 30),
+        courseLimit: 8,
+      },
+    };
+  }, [availableTargets, ageRange.min]);
+
+  const applyPreset = useCallback(
+    (preset: PresetKey) => {
+      const config = presetConfigs[preset];
+      if (!config) {
+        return;
+      }
+
+      const safeTargets = config.targets.length
+        ? config.targets
+        : availableTargets;
+
+      setSelectedTargets(safeTargets);
+      setMinAge(clampNumber(config.minAge, ageRange.min, ageRange.max));
+      setCourseLimit(config.courseLimit);
+      setActivePreset(preset);
+    },
+    [availableTargets, ageRange.max, ageRange.min, presetConfigs],
+  );
+
   useEffect(() => {
-    if (!rows.length) {
+    if (!availableTargets.length || selectedTargets.length) {
       return;
     }
 
-    setMinAge(ageRange.min);
-  }, [ageRange.min, rows.length]);
+    applyPreset("balanced");
+  }, [applyPreset, availableTargets.length, selectedTargets.length]);
+
+  useEffect(() => {
+    if (!autoTour || !availableTargets.length) {
+      return;
+    }
+
+    let stepIndex = PRESET_ORDER.indexOf(
+      activePreset === "custom" ? "balanced" : activePreset,
+    );
+
+    if (stepIndex < 0) {
+      stepIndex = 0;
+    }
+
+    const timerId = window.setInterval(() => {
+      stepIndex = (stepIndex + 1) % PRESET_ORDER.length;
+      applyPreset(PRESET_ORDER[stepIndex]);
+    }, 4600);
+
+    return () => window.clearInterval(timerId);
+  }, [activePreset, applyPreset, autoTour, availableTargets.length]);
 
   const filteredRows = useMemo(() => {
     if (!selectedTargets.length) {
@@ -283,6 +434,7 @@ export default function AnalyticsDashboard() {
     return rows.filter((row) => {
       const target = toLabel(row[TARGET_COL]);
       const age = toNumber(row[AGE_COL]);
+
       return (
         selectedTargets.includes(target) && (age === null || age >= minAge)
       );
@@ -314,6 +466,15 @@ export default function AnalyticsDashboard() {
       tuitionRate: totalStudents ? (tuitionCurrent / totalStudents) * 100 : 0,
     };
   }, [filteredRows]);
+
+  const momentumScore = useMemo(() => {
+    const score =
+      metrics.graduateRate * 0.45 +
+      (100 - metrics.dropoutRate) * 0.35 +
+      metrics.tuitionRate * 0.2;
+
+    return clampNumber(score, 0, 100);
+  }, [metrics.dropoutRate, metrics.graduateRate, metrics.tuitionRate]);
 
   const targetDistribution = useMemo<TargetCount[]>(() => {
     const counts = new Map<string, number>();
@@ -371,11 +532,12 @@ export default function AnalyticsDashboard() {
       .map(([course, stat]) => ({
         course,
         total: stat.total,
+        dropoutCount: stat.dropout,
         dropoutRate: stat.total ? (stat.dropout / stat.total) * 100 : 0,
       }))
       .sort((a, b) => b.total - a.total)
       .slice(0, courseLimit);
-  }, [filteredRows, courseLimit]);
+  }, [courseLimit, filteredRows]);
 
   const semesterPerformance = useMemo<SemesterPerformance[]>(() => {
     const grouped = new Map<string, { sem1: number[]; sem2: number[] }>();
@@ -390,6 +552,7 @@ export default function AnalyticsDashboard() {
       if (sem1 !== null) {
         current.sem1.push(sem1);
       }
+
       if (sem2 !== null) {
         current.sem2.push(sem2);
       }
@@ -405,6 +568,7 @@ export default function AnalyticsDashboard() {
   }, [filteredRows]);
 
   const toggleTarget = (target: string) => {
+    setActivePreset("custom");
     setSelectedTargets((previous) =>
       previous.includes(target)
         ? previous.filter((item) => item !== target)
@@ -412,9 +576,26 @@ export default function AnalyticsDashboard() {
     );
   };
 
-  const resetTargetFilter = () => {
-    setSelectedTargets(availableTargets);
+  const handleMinAgeChange = (value: number) => {
+    setActivePreset("custom");
+    setMinAge(value);
   };
+
+  const handleCourseLimitChange = (value: number) => {
+    setActivePreset("custom");
+    setCourseLimit(value);
+  };
+
+  const resetTargetFilter = () => {
+    applyPreset("balanced");
+  };
+
+  const activePresetBlurb =
+    activePreset === "custom"
+      ? "Mode custom aktif. Kombinasi filter sepenuhnya dari interaksi kamu."
+      : presetConfigs[activePreset].blurb;
+
+  const noDataAfterFilter = filteredRows.length === 0;
 
   if (loading) {
     return (
@@ -438,12 +619,38 @@ export default function AnalyticsDashboard() {
     );
   }
 
-  const noDataAfterFilter = filteredRows.length === 0;
-
   return (
-    <main className={styles.shell}>
-      <div className={styles.blobOne} aria-hidden="true" />
-      <div className={styles.blobTwo} aria-hidden="true" />
+    <main ref={shellRef} className={styles.shell}>
+      <div className={styles.backgroundStage} aria-hidden="true">
+        <div className={styles.blobOne} />
+        <div className={styles.blobTwo} />
+        <div className={styles.gridTexture} />
+        <div className={styles.particleField}>
+          {particles.map((particle) => (
+            <motion.span
+              key={particle.id}
+              className={styles.particle}
+              style={{
+                left: particle.left,
+                width: particle.size,
+                height: particle.size,
+              }}
+              initial={{ opacity: 0, y: 22 }}
+              animate={{
+                opacity: [0, 0.8, 0],
+                y: [22, -130],
+                x: [0, particle.id % 2 === 0 ? 18 : -18, 0],
+              }}
+              transition={{
+                duration: particle.duration,
+                delay: particle.delay,
+                ease: "easeInOut",
+                repeat: Number.POSITIVE_INFINITY,
+              }}
+            />
+          ))}
+        </div>
+      </div>
 
       <motion.section
         className={styles.hero}
@@ -451,12 +658,53 @@ export default function AnalyticsDashboard() {
         animate={{ opacity: 1, y: 0 }}
         transition={{ duration: 0.65 }}
       >
-        <p className={styles.kicker}>Interactive Education Analytics</p>
+        <div className={styles.heroTopRow}>
+          <p className={styles.kicker}>Interactive Education Analytics</p>
+          <button
+            type="button"
+            className={`${styles.tourButton} ${autoTour ? styles.tourButtonActive : ""}`}
+            onClick={() => setAutoTour((previous) => !previous)}
+          >
+            {autoTour ? "Stop Data Tour" : "Start Data Tour"}
+          </button>
+        </div>
+
         <h1>Dashboard Prediksi Status Mahasiswa</h1>
         <p>
-          Eksplorasi cepat data mahasiswa dengan filter dinamis, metrik
-          bergerak, dan visual chart animatif yang siap kamu deploy ke Vercel.
+          Sekarang lebih imersif: spotlight mengikuti cursor, preset skenario
+          sekali klik, auto-tour, partikel bergerak, dan interaksi chart klik
+          langsung ke filter.
         </p>
+
+        <div className={styles.heroSignals}>
+          <div
+            className={styles.signalRing}
+            style={{
+              background: `conic-gradient(#0f766e ${momentumScore * 3.6}deg, rgba(15, 118, 110, 0.16) 0deg)`,
+            }}
+          >
+            <div className={styles.signalRingInner}>
+              <strong>{momentumScore.toFixed(1)}</strong>
+              <small>Momentum</small>
+            </div>
+          </div>
+
+          <div className={styles.signalMeta}>
+            <p>
+              Preset aktif:{" "}
+              <b>
+                {activePreset === "custom"
+                  ? "Custom"
+                  : presetConfigs[activePreset].label}
+              </b>
+            </p>
+            <p>
+              Data aktif: <b>{filteredRows.length.toLocaleString("id-ID")}</b>{" "}
+              mahasiswa
+            </p>
+            <p className={styles.signalSubtext}>{activePresetBlurb}</p>
+          </div>
+        </div>
       </motion.section>
 
       <motion.section
@@ -472,13 +720,33 @@ export default function AnalyticsDashboard() {
             onClick={resetTargetFilter}
             className={styles.resetButton}
           >
-            Pilih Semua Target
+            Reset Balanced View
           </button>
         </div>
+
+        <div className={styles.presetRow}>
+          {PRESET_ORDER.map((preset) => {
+            const isActive = activePreset === preset;
+
+            return (
+              <button
+                key={preset}
+                type="button"
+                className={`${styles.presetButton} ${isActive ? styles.presetButtonActive : ""}`}
+                onClick={() => applyPreset(preset)}
+              >
+                {presetConfigs[preset].label}
+              </button>
+            );
+          })}
+        </div>
+
+        <p className={styles.presetBlurb}>{activePresetBlurb}</p>
 
         <div className={styles.chips}>
           {availableTargets.map((target) => {
             const active = selectedTargets.includes(target);
+
             return (
               <button
                 type="button"
@@ -502,7 +770,7 @@ export default function AnalyticsDashboard() {
             min={ageRange.min}
             max={ageRange.max}
             value={minAge}
-            onChange={(event) => setMinAge(Number(event.target.value))}
+            onChange={(event) => handleMinAgeChange(Number(event.target.value))}
           />
         </div>
 
@@ -516,7 +784,9 @@ export default function AnalyticsDashboard() {
             min={5}
             max={15}
             value={courseLimit}
-            onChange={(event) => setCourseLimit(Number(event.target.value))}
+            onChange={(event) =>
+              handleCourseLimitChange(Number(event.target.value))
+            }
           />
         </div>
       </motion.section>
@@ -554,6 +824,7 @@ export default function AnalyticsDashboard() {
                 note="Total setelah filter aktif"
               />
             </motion.div>
+
             <motion.div
               variants={{
                 hidden: { opacity: 0, y: 20 },
@@ -568,6 +839,7 @@ export default function AnalyticsDashboard() {
                 note="Proporsi target Graduate"
               />
             </motion.div>
+
             <motion.div
               variants={{
                 hidden: { opacity: 0, y: 20 },
@@ -582,6 +854,7 @@ export default function AnalyticsDashboard() {
                 note="Dropout pada data terfilter"
               />
             </motion.div>
+
             <motion.div
               variants={{
                 hidden: { opacity: 0, y: 20 },
@@ -595,6 +868,7 @@ export default function AnalyticsDashboard() {
                 note="Skor admission grade"
               />
             </motion.div>
+
             <motion.div
               variants={{
                 hidden: { opacity: 0, y: 20 },
@@ -609,6 +883,21 @@ export default function AnalyticsDashboard() {
                 note="Kepatuhan pembayaran tuition"
               />
             </motion.div>
+
+            <motion.div
+              variants={{
+                hidden: { opacity: 0, y: 20 },
+                show: { opacity: 1, y: 0 },
+              }}
+            >
+              <MetricCard
+                title="Momentum Score"
+                value={momentumScore}
+                decimals={1}
+                suffix="/100"
+                note="Sinyal gabungan performa"
+              />
+            </motion.div>
           </motion.section>
 
           <section className={styles.chartsGrid}>
@@ -621,7 +910,7 @@ export default function AnalyticsDashboard() {
             >
               <div className={styles.cardHeading}>
                 <h3>Distribusi Target</h3>
-                <p>Komposisi kelas berdasarkan filter aktif</p>
+                <p>Klik pie slice untuk toggle filter target secara langsung</p>
               </div>
               <div className={styles.chartWrap}>
                 <ResponsiveContainer width="100%" height="100%">
@@ -630,13 +919,34 @@ export default function AnalyticsDashboard() {
                       data={targetDistribution}
                       dataKey="value"
                       nameKey="name"
-                      innerRadius={52}
-                      outerRadius={92}
+                      innerRadius={50}
+                      outerRadius={96}
+                      onMouseEnter={(_, index) => setActivePieIndex(index)}
+                      onMouseLeave={() => setActivePieIndex(undefined)}
+                      onClick={(sliceData) => {
+                        const clickedTarget = toLabel(
+                          (sliceData as TargetCount).name,
+                        );
+
+                        if (clickedTarget) {
+                          toggleTarget(clickedTarget);
+                        }
+                      }}
                     >
                       {targetDistribution.map((entry, index) => (
                         <Cell
                           key={`${entry.name}-slice`}
                           fill={palette[index % palette.length]}
+                          fillOpacity={
+                            activePieIndex === undefined ||
+                            activePieIndex === index
+                              ? 1
+                              : 0.42
+                          }
+                          stroke={
+                            activePieIndex === index ? "#12315f" : "transparent"
+                          }
+                          strokeWidth={activePieIndex === index ? 2 : 0}
                         />
                       ))}
                     </Pie>
@@ -662,7 +972,7 @@ export default function AnalyticsDashboard() {
             >
               <div className={styles.cardHeading}>
                 <h3>Distribusi Umur</h3>
-                <p>Area chart untuk sebaran usia mahasiswa</p>
+                <p>Area chart dengan efek glow untuk sebaran cohort usia</p>
               </div>
               <div className={styles.chartWrap}>
                 <ResponsiveContainer width="100%" height="100%">
@@ -678,12 +988,12 @@ export default function AnalyticsDashboard() {
                         <stop
                           offset="0%"
                           stopColor="#ff6b4a"
-                          stopOpacity={0.7}
+                          stopOpacity={0.78}
                         />
                         <stop
                           offset="100%"
                           stopColor="#ff6b4a"
-                          stopOpacity={0.1}
+                          stopOpacity={0.08}
                         />
                       </linearGradient>
                     </defs>
@@ -766,7 +1076,7 @@ export default function AnalyticsDashboard() {
             >
               <div className={styles.cardHeading}>
                 <h3>Top Course + Risiko Dropout</h3>
-                <p>Jumlah mahasiswa vs dropout rate per course</p>
+                <p>Hover chart untuk melihat detail cohort per course</p>
               </div>
               <div className={styles.chartWrap}>
                 <ResponsiveContainer width="100%" height="100%">
@@ -774,6 +1084,16 @@ export default function AnalyticsDashboard() {
                     data={courseStats}
                     layout="vertical"
                     margin={{ left: 14, right: 14, top: 12, bottom: 12 }}
+                    onMouseMove={(state) => {
+                      const payload = (
+                        state as {
+                          activePayload?: Array<{ payload?: CourseStat }>;
+                        }
+                      )?.activePayload?.[0]?.payload;
+
+                      setFocusedCourse(payload ?? null);
+                    }}
+                    onMouseLeave={() => setFocusedCourse(null)}
                   >
                     <CartesianGrid
                       strokeDasharray="3 3"
@@ -810,6 +1130,28 @@ export default function AnalyticsDashboard() {
                   </BarChart>
                 </ResponsiveContainer>
               </div>
+
+              <AnimatePresence mode="wait">
+                {focusedCourse && (
+                  <motion.div
+                    key={focusedCourse.course}
+                    className={styles.courseFocus}
+                    initial={{ opacity: 0, y: 14 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    exit={{ opacity: 0, y: 8 }}
+                    transition={{ duration: 0.28 }}
+                  >
+                    <p>
+                      Focus Course: <b>{focusedCourse.course}</b>
+                    </p>
+                    <span>
+                      {focusedCourse.total.toLocaleString("id-ID")} mahasiswa
+                    </span>
+                    <span>{focusedCourse.dropoutCount} dropout</span>
+                    <span>{focusedCourse.dropoutRate.toFixed(1)}% risk</span>
+                  </motion.div>
+                )}
+              </AnimatePresence>
             </motion.article>
           </section>
         </>
